@@ -15,7 +15,7 @@ A single small executable: no installer, no admin rights, no network access.
 
 ## Getting started
 
-1. Get `ExplorerSwipe.exe` by building it (see below).
+1. Download `ExplorerSwipe.exe` from the [latest release](https://github.com/xmesch/ExplorerSwipe/releases/latest), or build it yourself (see below). The executable is not code-signed, so Windows SmartScreen may show a warning.
 2. Put it in a folder you plan to keep, then double-click it. A blue icon appears near the clock, possibly behind the `^` arrow.
 3. Right-click the icon to change the options:
 
