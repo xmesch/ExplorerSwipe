@@ -2,6 +2,8 @@
 
 Go back and forward between folders in Windows File Explorer with a two-finger touchpad swipe, just like in a web browser. It also goes back in Windows Settings.
 
+![Animation: swiping right with two fingers goes back a folder, swiping left goes forward](demo.gif)
+
 | Gesture (cursor over the window) | Action |
 | --- | --- |
 | Two fingers **right** | Back |
