@@ -1,10 +1,9 @@
-// ExplorerSwipe - two-finger touchpad swipe to go back/forward in Windows File Explorer.
+// ExplorerSwipe - two-finger touchpad swipe to go back/forward in File Explorer and Windows Settings.
 // Builds with the C# 5 compiler that ships with Windows (see build.cmd).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -15,7 +14,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("ExplorerSwipe")]
-[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
 
 namespace ExplorerSwipe
 {
@@ -196,7 +195,8 @@ namespace ExplorerSwipe
         }
     }
 
-    static class Explorer
+    // The windows where the swipe works: File Explorer and Windows Settings.
+    static class Target
     {
         public static bool IsUnderCursor(out Point cursor)
         {
@@ -204,7 +204,19 @@ namespace ExplorerSwipe
             IntPtr root = Native.GetAncestor(Native.WindowFromPoint(cursor), 2);
             StringBuilder name = new StringBuilder(64);
             Native.GetClassName(root, name, name.Capacity);
-            return name.ToString() == "CabinetWClass";
+            return name.ToString() == "CabinetWClass"
+                || name.ToString() == "ApplicationFrameWindow" && IsWindowsSettings(root);
+        }
+
+        // Store apps share the same frame window: the process that owns the content tells them apart.
+        static bool IsWindowsSettings(IntPtr frame)
+        {
+            uint pid;
+            IntPtr content = Native.FindWindowEx(frame, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+            if (content == IntPtr.Zero || Native.GetWindowThreadProcessId(content, out pid) == 0) return false;
+            try { using (Process p = Process.GetProcessById((int)pid)) return p.ProcessName == "SystemSettings"; }
+            catch (ArgumentException) { return false; }         // the process has just ended
+            catch (InvalidOperationException) { return false; }
         }
 
         // Like in browsers: if the view can still scroll that way, the swipe is a scroll.
@@ -229,7 +241,8 @@ namespace ExplorerSwipe
             return false;
         }
 
-        // Same as the mouse side buttons, which File Explorer handles natively.
+        // Same as the mouse side buttons, which both apps handle natively.
+        // Windows Settings can only go back: it ignores forward.
         public static bool Navigate(bool back)
         {
             Native.INPUT[] i = new Native.INPUT[2];
@@ -300,7 +313,7 @@ namespace ExplorerSwipe
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Settings settings = Settings.Load();
         readonly NotifyIcon tray = new NotifyIcon();
-        Task<bool> scrollCheck; // null when the gesture is not over File Explorer
+        Task<bool> scrollCheck; // null when the gesture is not over a supported window
         bool enabled = true;
         const int ShowIconMessage = 0x8001; // WM_APP + 1
         readonly EventWaitHandle showIcon = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowIconEvent);
@@ -333,9 +346,9 @@ namespace ExplorerSwipe
         {
             scrollCheck = null;
             Point p;
-            if (!enabled || !Explorer.IsUnderCursor(out p)) return;
+            if (!enabled || !Target.IsUnderCursor(out p)) return;
             // Fingers right = content moves right = scrolling towards the left edge.
-            scrollCheck = Task.Run(() => Explorer.CanScroll(p, direction > 0));
+            scrollCheck = Task.Run(() => Target.CanScroll(p, direction > 0));
         }
 
         void OnSwiped(int direction)
@@ -348,8 +361,8 @@ namespace ExplorerSwipe
             {
                 if (check.Wait(400) && check.Result) { Program.Log("swipe ignored: the view can scroll"); return; }
                 Point p;
-                if (!Explorer.IsUnderCursor(out p)) return;
-                bool ok = Explorer.Navigate(back);
+                if (!Target.IsUnderCursor(out p)) return;
+                bool ok = Target.Navigate(back);
                 Program.Log((back ? "back" : "forward") + (ok ? "" : " (send failed)"));
             });
         }
@@ -425,8 +438,8 @@ namespace ExplorerSwipe
             exit.Click += delegate { tray.Visible = false; Application.Exit(); };
 
             menu.Items.AddRange(new ToolStripItem[] { on, invert, sensitivity, auto, hide, new ToolStripSeparator(), exit });
-            tray.Icon = DrawIcon();
-            tray.Text = "ExplorerSwipe: two-finger swipe in File Explorer";
+            tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            tray.Text = "ExplorerSwipe: two-finger swipe to go back and forward";
             tray.ContextMenuStrip = menu;
             tray.Visible = !settings.HideIcon;
         }
@@ -441,20 +454,6 @@ namespace ExplorerSwipe
                 settings.Save();
             };
             parent.DropDownItems.Add(item);
-        }
-
-        static Icon DrawIcon()
-        {
-            using (Bitmap b = new Bitmap(32, 32))
-            using (Graphics g = Graphics.FromImage(b))
-            using (Pen pen = new Pen(Color.White, 4) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.FillEllipse(Brushes.DodgerBlue, 0, 0, 31, 31);
-                g.DrawLines(pen, new[] { new Point(12, 10), new Point(6, 16), new Point(12, 22) });
-                g.DrawLines(pen, new[] { new Point(20, 10), new Point(26, 16), new Point(20, 22) });
-                return Icon.FromHandle(b.GetHicon());
-            }
         }
     }
 
@@ -620,6 +619,8 @@ namespace ExplorerSwipe
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point p);
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int max);
         [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);

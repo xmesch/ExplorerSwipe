@@ -1,11 +1,11 @@
 # ExplorerSwipe
 
-Go back and forward between folders in Windows File Explorer with a two-finger touchpad swipe, just like in a web browser.
+Go back and forward between folders in Windows File Explorer with a two-finger touchpad swipe, just like in a web browser. It also goes back in Windows Settings.
 
-| Gesture (cursor over a File Explorer window) | Action |
+| Gesture (cursor over the window) | Action |
 | --- | --- |
 | Two fingers **right** | Back |
-| Two fingers **left** | Forward |
+| Two fingers **left** | Forward (File Explorer only) |
 
 A single small executable: no installer, no admin rights, no network access.
 
@@ -33,7 +33,8 @@ Settings are stored in `ExplorerSwipe.ini`, next to the executable. If you move 
 - One navigation per swipe: lift your fingers to go again.
 - If the view can scroll horizontally in that direction, the swipe scrolls instead. Once you reach the edge, it navigates.
 - Vertical scrolling, pinching and three or four finger gestures are left alone.
-- It works in File Explorer windows, not in "Open" and "Save as" dialogs.
+- It works in File Explorer and Windows Settings, not in "Open" and "Save as" dialogs.
+- Windows Settings has no "forward" command, so there only the back swipe does something.
 
 ## Building
 
@@ -53,7 +54,7 @@ Turn off "Start with Windows", choose "Exit", then delete the folder.
 
 ## How it works
 
-ExplorerSwipe reads finger positions from the touchpad through Raw Input (HID), recognizes the swipe and sends File Explorer a click of the mouse "back" or "forward" side button.
+ExplorerSwipe reads finger positions from the touchpad through Raw Input (HID), recognizes the swipe and sends the window a click of the mouse "back" or "forward" side button.
 
 ## License
 
