@@ -15,7 +15,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("ExplorerSwipe")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
 
 namespace ExplorerSwipe
 {
@@ -26,72 +26,67 @@ namespace ExplorerSwipe
     }
 
     // Recognizes the two-finger horizontal swipe. No Windows dependencies: test it with --selftest.
+    // It looks at the recent movement only, so a crooked start or a vertical scroll
+    // right before the swipe (without lifting the fingers) does not spoil the gesture.
     class SwipeRecognizer
     {
-        const double LockMm = 4;       // travel after which the gesture is classified as horizontal or not
-        const double AxisRatio = 1.7;  // how much horizontal travel must dominate vertical
+        const double LockMm = 4;       // horizontal travel after which Locked is raised
+        const double AxisRatio = 1.25; // horizontal must beat vertical by this much (up to about 39 degrees)
+        const long WindowMs = 600;     // the swipe must fit in this time, anything slower is a scroll
         const long StaleMs = 300;      // no data for this long: the gesture is over
-        const long MaxMs = 900;        // anything slower than this is a scroll, not a swipe
 
-        enum State { Idle, Tracking, Locked, Dead }
+        struct Sample { public long Ms; public Contact A, B; }
 
         public double TriggerMm = 16;
         public event Action<int> Locked;  // -1 fingers moving left, +1 moving right
         public event Action<int> Swiped;
 
-        State state = State.Idle;
-        Contact a0, b0;
-        long startMs, lastMs;
-        int direction;
+        readonly List<Sample> recent = new List<Sample>();
+        long lastMs;
+        int lockedDirection;
+        bool done; // ignore everything until all the fingers are lifted
 
         public void Frame(List<Contact> c, long now)
         {
-            if (now - lastMs > StaleMs) state = State.Idle;
+            if (now - lastMs > StaleMs || c.Count == 0) { recent.Clear(); lockedDirection = 0; done = false; }
             lastMs = now;
 
-            if (c.Count == 0) { state = State.Idle; return; }
-            if (c.Count > 2) { state = State.Dead; return; } // 3 and 4 finger gestures belong to Windows
-            if (c.Count == 1)
-            {
-                if (state != State.Idle) state = State.Dead;
-                return;
-            }
-            if (state == State.Dead) return;
-            if (state == State.Idle)
-            {
-                a0 = c[0]; b0 = c[1];
-                startMs = now;
-                state = State.Tracking;
-                return;
-            }
+            if (c.Count > 2) done = true; // 3 and 4 finger gestures belong to Windows
+            if (done) return;
+            if (c.Count != 2) { recent.Clear(); return; }
 
-            Contact a = c[0], b = c[1];
-            if (a.Id == b0.Id && b.Id == a0.Id) { Contact t = a; a = b; b = t; }
-            if (a.Id != a0.Id || b.Id != b0.Id) { state = State.Dead; return; }
+            Sample s = new Sample { Ms = now, A = c[0], B = c[1] };
+            if (s.A.Id > s.B.Id) { s.A = c[1]; s.B = c[0]; }
+            if (recent.Count > 0 && (recent[0].A.Id != s.A.Id || recent[0].B.Id != s.B.Id)) recent.Clear();
+            recent.RemoveAll(old => now - old.Ms > WindowMs);
+            recent.Add(s);
 
-            double ax = a.X - a0.X, bx = b.X - b0.X;
-            double dx = (ax + bx) / 2, dy = ((a.Y - a0.Y) + (b.Y - b0.Y)) / 2;
-
-            if (state == State.Tracking)
+            int direction = Moved(s, LockMm);
+            if (direction != 0 && direction != lockedDirection)
             {
-                // Resting the fingers before swiping does not use up the time limit.
-                if (Math.Abs(ax) < 1 && Math.Abs(bx) < 1 && Math.Abs(dy) < 1) startMs = now;
-                // Pinch: the fingers move in opposite directions.
-                if (ax * bx < 0 && Math.Abs(ax - bx) > LockMm) { state = State.Dead; return; }
-                if (Math.Max(Math.Abs(dx), Math.Abs(dy)) < LockMm) return;
-                if (Math.Abs(dx) < AxisRatio * Math.Abs(dy)) { state = State.Dead; return; }
-                direction = Math.Sign(dx);
-                state = State.Locked;
+                lockedDirection = direction;
                 if (Locked != null) Locked(direction);
             }
-
-            if (now - startMs > MaxMs || Math.Abs(dx) < AxisRatio * Math.Abs(dy)) { state = State.Dead; return; }
-            // Both fingers must swipe, not just one.
-            if (dx * direction >= TriggerMm && Math.Min(ax * direction, bx * direction) >= TriggerMm * 0.5)
+            direction = Moved(s, TriggerMm);
+            if (direction != 0)
             {
-                state = State.Dead; // navigate only once until the fingers are lifted
+                done = true; // navigate only once until the fingers are lifted
                 if (Swiped != null) Swiped(direction);
             }
+        }
+
+        // Direction of a mostly horizontal movement of at least mm ending now, or 0.
+        int Moved(Sample end, double mm)
+        {
+            for (int i = recent.Count - 1; i >= 0; i--)
+            {
+                double ax = end.A.X - recent[i].A.X, bx = end.B.X - recent[i].B.X;
+                double dx = (ax + bx) / 2, dy = (end.A.Y - recent[i].A.Y + end.B.Y - recent[i].B.Y) / 2;
+                int d = Math.Sign(dx);
+                // Both fingers must swipe the same way: this also rules out pinching.
+                if (dx * d >= mm && dx * d >= AxisRatio * Math.Abs(dy) && Math.Min(ax * d, bx * d) >= mm * 0.5) return d;
+            }
+            return 0;
         }
     }
 
@@ -548,6 +543,29 @@ namespace ExplorerSwipe
             return fired > 1 ? 99 : result;
         }
 
+        // Two fingers following a path: each leg is dx, dy (mm) and duration (ms).
+        // dropMs: moment when one finger is lost for a single frame, or -1.
+        static int SimulatePath(int dropMs, params double[] legs)
+        {
+            SwipeRecognizer r = new SwipeRecognizer();
+            int result = 0, fired = 0, t = 0;
+            r.Swiped += d => { result = d; fired++; };
+            double x = 0, y = 0;
+            for (int i = 0; i < legs.Length; i += 3)
+            {
+                int steps = (int)(legs[i + 2] / 8);
+                for (int k = 0; k < steps; k++, t += 8)
+                {
+                    x += legs[i] / steps; y += legs[i + 1] / steps;
+                    List<Contact> c = new List<Contact>();
+                    c.Add(new Contact { Id = 1, X = 40 + x, Y = 30 + y });
+                    if (dropMs < 0 || t / 8 != dropMs / 8) c.Add(new Contact { Id = 2, X = 60 + x, Y = 30 + y });
+                    r.Frame(c, 1000 + t);
+                }
+            }
+            return fired > 1 ? 99 : result;
+        }
+
         static int SelfTest()
         {
             int failed = 0;
@@ -566,6 +584,14 @@ namespace ExplorerSwipe
             check("three fingers", 0, Simulate(40, 0, 40, 0, 200, 3));
             check("too short", 0, Simulate(9, 0, 9, 0, 150, 2));
             check("slow scroll", 0, Simulate(30, 0, 30, 0, 3000, 2));
+            check("tilted swipe (35 degrees)", 1, SimulatePath(-1, 26, 18, 200));
+            check("crooked start", 1, SimulatePath(-1, 2, 6, 50, 28, 4, 180));
+            check("scroll, then swipe without lifting", -1, SimulatePath(-1, 1, 40, 400, -28, 3, 180));
+            check("rest, then swipe", 1, SimulatePath(-1, 0, 0, 1500, 28, 3, 180));
+            check("finger lost for one frame", 1, SimulatePath(40, 34, 2, 240));
+            check("curved vertical scroll", 0, SimulatePath(-1, 5, 25, 200, 9, 20, 200));
+            check("long scroll with drift", 0, SimulatePath(-1, 8, 40, 300, -8, 40, 300, 8, 40, 300));
+            check("up and down scrolling", 0, SimulatePath(-1, 5, 40, 300, 5, -40, 300, 5, 40, 300));
             return failed;
         }
     }
