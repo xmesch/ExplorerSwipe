@@ -1,0 +1,60 @@
+# ExplorerSwipe
+
+Go back and forward between folders in Windows File Explorer with a two-finger touchpad swipe, just like in a web browser.
+
+| Gesture (cursor over a File Explorer window) | Action |
+| --- | --- |
+| Two fingers **right** | Back |
+| Two fingers **left** | Forward |
+
+A single small executable: no installer, no admin rights, no network access.
+
+## Requirements
+
+64-bit Windows 10 or 11 and a precision touchpad. Developed and tested on Windows 11.
+
+## Getting started
+
+1. Get `ExplorerSwipe.exe` by building it (see below).
+2. Put it in a folder you plan to keep, then double-click it. A blue icon appears near the clock, possibly behind the `^` arrow.
+3. Right-click the icon to change the options:
+
+- **Enabled**: pause or resume the gestures
+- **Reverse direction**: swap back and forward
+- **Sensitivity**: swipe length (10, 16 or 26 mm)
+- **Start with Windows**
+- **Hide icon**: keep running with no icon, even after a restart. To bring it back, open `ExplorerSwipe.exe` again
+- **Exit**
+
+Settings are stored in `ExplorerSwipe.ini`, next to the executable. If you move the folder, turn on "Start with Windows" again.
+
+## Behavior
+
+- One navigation per swipe: lift your fingers to go again.
+- If the view can scroll horizontally in that direction, the swipe scrolls instead. Once you reach the edge, it navigates.
+- Vertical scrolling, pinching and three or four finger gestures are left alone.
+- It works in File Explorer windows, not in "Open" and "Save as" dialogs.
+
+## Building
+
+Run `build.cmd`. It uses the C# compiler included with Windows, so there is nothing to install.
+
+## Troubleshooting
+
+Run these from Command Prompt:
+
+- `ExplorerSwipe.exe --log` writes every recognized swipe to `ExplorerSwipe.log` (exit any running copy first)
+- `ExplorerSwipe.exe --selftest | more` tests the gesture recognizer
+- `ExplorerSwipe.exe --info | more` shows the detected touchpad
+
+## Uninstalling
+
+Turn off "Start with Windows", choose "Exit", then delete the folder.
+
+## How it works
+
+ExplorerSwipe reads finger positions from the touchpad through Raw Input (HID), recognizes the swipe and sends File Explorer a click of the mouse "back" or "forward" side button.
+
+## License
+
+[MIT](LICENSE)
